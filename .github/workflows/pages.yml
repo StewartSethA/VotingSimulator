@@ -26,6 +26,34 @@ jobs:
         run: |
           test -s index.html
           test -s ElectoralCollege/index.html
+      - name: Generate social-sharing JPEG from the embedded splash
+        shell: bash
+        run: |
+          set -euo pipefail
+          python_exec=python3
+          if ! python3 -c 'import PIL' >/dev/null 2>&1; then
+            python3 -m venv "$RUNNER_TEMP/pages-image-venv"
+            python_exec="$RUNNER_TEMP/pages-image-venv/bin/python"
+            "$python_exec" -m pip install --disable-pip-version-check Pillow==11.3.0
+          fi
+          "$python_exec" - <<'PY'
+          import base64, io, re
+          from pathlib import Path
+          from PIL import Image, ImageOps
+          folder = Path("ElectoralCollege")
+          html = (folder / "index.html").read_text(encoding="utf-8")
+          match = re.search(r"data:image/webp;base64,([A-Za-z0-9+/=]+)", html)
+          if not match:
+              raise RuntimeError("Embedded splash image is missing")
+          with Image.open(io.BytesIO(base64.b64decode(match.group(1)))) as source:
+              image = ImageOps.contain(source.convert("RGB"), (1200, 630), Image.Resampling.LANCZOS)
+              card = Image.new("RGB", (1200, 630), "#10282c")
+              card.paste(image, ((1200-image.width)//2, (630-image.height)//2))
+              card.save(folder / "social-preview.jpg", "JPEG", quality=92, optimize=True)
+          with Image.open(folder / "social-preview.jpg") as result:
+              assert result.format == "JPEG" and result.size == (1200, 630)
+          PY
+          test -s ElectoralCollege/social-preview.jpg
       - uses: actions/upload-pages-artifact@v4
         with:
           path: .
